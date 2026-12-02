@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>인기 키워드 랭킹</title>
+<style>
+  :root { --bg:#0f0f12; --card:#191a1f; --line:#2a2b33; --text:#f1f1f3; --muted:#9a9ca8;
+          --accent:#ff3b64; --cyan:#35e0e6; --up:#ff5c7c; --down:#5aa7ff; --warn:#f5c451; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif; }
+  .wrap { max-width:560px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:21px; margin:0 0 14px; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  #lock { padding-top:18vh; text-align:center; }
+  #lock p { color:var(--muted); margin:0 0 20px; }
+  #lock input { width:100%; max-width:320px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  #lock button { display:block; width:100%; max-width:320px; margin:10px auto 0; background:var(--accent); border:0; border-radius:10px; padding:12px; font-weight:700; }
+  #lock button:disabled { opacity:.6; }
+  #err { color:var(--up); min-height:1.5em; margin-top:10px; font-size:13px; }
+  .platforms { display:flex; gap:8px; margin-bottom:12px; }
+  .platforms button { flex:1; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; font-weight:700; }
+  .platforms button.on { background:var(--text); color:var(--bg); border-color:var(--text); }
+  .modes { display:flex; align-items:center; gap:18px; border-bottom:1px solid var(--line); }
+  .modes button { background:none; border:0; border-bottom:3px solid transparent; padding:10px 2px; color:var(--muted); font-weight:700; }
+  .modes button.on { color:var(--text); border-bottom-color:var(--accent); }
+  .modes select { margin-left:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:13px; }
+  .meta { color:var(--muted); font-size:12px; margin:10px 0 4px; }
+  .warn { color:var(--warn); font-size:12px; margin:4px 0; }
+  ol { list-style:none; margin:0; padding:0; }
+  li { border-bottom:1px solid var(--line); }
+  .row { display:flex; align-items:center; gap:12px; width:100%; background:none; border:0; padding:13px 2px; text-align:left; }
+  .rk { width:26px; text-align:center; font-size:18px; font-weight:800; font-style:italic; color:var(--muted); flex:none; }
+  li:nth-child(1) .rk { color:var(--accent); } li:nth-child(2) .rk { color:#ff8a4c; } li:nth-child(3) .rk { color:var(--warn); }
+  .name { flex:1; min-width:0; overflow-wrap:anywhere; font-weight:600; }
+  .name small { display:block; color:var(--muted); font-weight:400; font-size:12px; }
+  .ch { flex:none; width:44px; text-align:right; font-size:12px; font-weight:700; color:var(--muted); }
+  .ch.up { color:var(--up); } .ch.down { color:var(--down); } .ch.new { color:var(--cyan); }
+  .detail { background:var(--card); border-radius:10px; padding:12px 14px; margin:0 0 12px 38px; font-size:13px; }
+  .detail dl { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; margin:0 0 8px; }
+  .detail dt { color:var(--muted); } .detail dd { margin:0; overflow-wrap:anywhere; }
+  .detail a { color:var(--cyan); }
+  .detail svg { display:block; width:100%; height:48px; margin:4px 0 10px; }
+  .empty { color:var(--muted); text-align:center; padding:48px 12px; }
+  .foot { color:var(--muted); font-size:12px; margin-top:20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <form id="lock">
+    <h1>인기 키워드 랭킹</h1>
+    <p>비밀번호를 입력해야 볼 수 있어요.</p>
+    <input id="pw" type="password" autocomplete="current-password" aria-label="비밀번호" required>
+    <button id="go">열기</button>
+    <div id="err" role="alert"></div>
+  </form>
+
+  <div id="app" hidden>
+    <h1>인기 키워드 TOP 10</h1>
+    <div class="platforms" id="platforms"></div>
+    <div class="modes">
+      <button type="button" data-mode="live">실시간</button>
+      <button type="button" data-mode="today">투데이</button>
+      <select id="region" aria-label="국가"></select>
+    </div>
+    <div class="meta" id="meta"></div>
+    <div class="warn" id="warn" hidden></div>
+    <ol id="list"></ol>
+    <div class="foot" id="foot"></div>
+  </div>
+</div>
+
+<script>
+const TOP = 10;
+const REGIONS = { ALL:"전체", KR:"한국", US:"미국", JP:"일본", GB:"영국" };
+const STAGES = { rising:"상승 중", peaking:"정점", fading:"하락세", steady:"유지" };
+const state = { platform:"tiktok", mode:"live", region:"KR", open:null };
+let SNAPS = [];
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (n) => n == null ? null : n >= 1e8 ? (n/1e8).toFixed(1)+"억" : n >= 1e4 ? (n/1e4).toFixed(1)+"만" : n.toLocaleString("ko-KR");
+const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const day = (iso) => iso.slice(0, 10);
+const when = (iso) => `${+iso.slice(5,7)}월 ${+iso.slice(8,10)}일 ${iso.slice(11,16)}`;
+
+async function unlock(password) {
+  const r = await fetch("data.json", { cache:"no-store" });
+  if (!r.ok) throw new Error("load");
+  const f = await r.json();
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password.normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name:"PBKDF2", salt:bytes(f.salt), iterations:f.iter, hash:"SHA-256" },
+    base, { name:"AES-GCM", length:256 }, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name:"AES-GCM", iv:bytes(f.iv) }, key, bytes(f.data));
+  SNAPS = JSON.parse(new TextDecoder().decode(plain)).snapshots;
+  if (!SNAPS.some((s) => s.lists["tiktok:KR"])) state.region = "ALL";
+}
+
+// 여러 목록을 순위 점수(11-순위) 합산으로 하나의 1~10위로 만든다.
+function merge(lists) {
+  const map = new Map();
+  for (const rows of lists) for (const it of rows) {
+    const m = map.get(it.key) || { score:0, best:99, hits:0 };
+    m.score += TOP + 1 - it.rank; m.best = Math.min(m.best, it.rank); m.hits++; m.item = it;
+    map.set(it.key, m);
+  }
+  return [...map.values()]
+    .sort((a, b) => b.score - a.score || a.best - b.best || a.item.key.localeCompare(b.item.key))
+    .slice(0, TOP)
+    .map((m, i) => ({ ...m.item, rank:i + 1, best:m.best, hits:m.hits }));
+}
+
+// 한 스냅샷에서 선택한 플랫폼·국가의 목록들
+function listsOf(snap) {
+  if (state.platform === "instagram") return snap.lists["instagram:GLOBAL"] ? [snap.lists["instagram:GLOBAL"]] : [];
+  const regs = state.region === "ALL" ? Object.keys(REGIONS).slice(1) : [state.region];
+  return regs.map((r) => snap.lists["tiktok:" + r]).filter(Boolean);
+}
+
+// 비교 단위: 실시간 = 수집 1회, 투데이 = 하루치 합산
+function periods() {
+  const snaps = SNAPS.filter((s) => listsOf(s).length);
+  if (state.mode === "live") return snaps.map((s) => ({ at:s.at, count:1, rows:merge(listsOf(s)) }));
+  const days = new Map();
+  for (const s of snaps) days.set(day(s.at), [...(days.get(day(s.at)) || []), s]);
+  return [...days.values()].map((g) => ({ at:g.at(-1).at, count:g.length, rows:merge(g.flatMap(listsOf)) }));
+}
+
+function changeBadge(it, prev) {
+  if (!prev) return '<span class="ch">–</span>';
+  const old = prev.rows.find((p) => p.key === it.key);
+  if (!old) return '<span class="ch new">NEW</span>';
+  const d = old.rank - it.rank;
+  if (d > 0) return `<span class="ch up">▲${d}</span>`;
+  if (d < 0) return `<span class="ch down">▼${-d}</span>`;
+  return '<span class="ch">–</span>';
+}
+
+function spark(points) {
+  const v = (points || []).map((p) => +p[1]).filter(Number.isFinite);
+  if (v.length < 2) return "";
+  const max = Math.max(...v, 1);
+  const xy = v.map((n, i) => `${(i/(v.length-1)*300).toFixed(1)},${(44 - n/max*40).toFixed(1)}`).join(" ");
+  return `<div>인기도 추이 (${esc(points[0][0])} ~ ${esc(points.at(-1)[0])})</div>
+    <svg viewBox="0 0 300 48" preserveAspectRatio="none" role="img" aria-label="인기도 추이 그래프">
+    <polyline points="${xy}" fill="none" stroke="var(--cyan)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function detail(it, all) {
+  const history = all.slice(-7).map((p) => {
+    const f = p.rows.find((r) => r.key === it.key);
+    return `${+p.at.slice(5,7)}/${+p.at.slice(8,10)}${state.mode === "live" ? " " + p.at.slice(11,16) : ""} ${f ? f.rank + "위" : "순위 밖"}`;
+  });
+  const rows = [
+    ["게시물", num(it.posts)], ["조회수", num(it.views)],
+    ["흐름", STAGES[it.stage]], ["분야", it.industry],
+    ["대표 크리에이터", it.creators?.length ? it.creators.map((c) => "@" + c).join(", ") : null],
+    ["순위 기록", history.join(" → ")],
+  ].filter(([, v]) => v != null && v !== "");
+  const link = /^https:\/\//.test(it.url || "") ? `<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">원본에서 보기 ↗</a>` : "";
+  return `<div class="detail">${spark(it.spark)}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${link}</div>`;
+}
+
+function render() {
+  const insta = state.platform === "instagram";
+  $("platforms").innerHTML = [["tiktok","TikTok"],["instagram","Instagram"]]
+    .map(([k, n]) => `<button type="button" data-p="${k}" class="${k === state.platform ? "on" : ""}">${n}</button>`).join("");
+  document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === state.mode));
+  $("region").hidden = false;
+  $("region").disabled = insta;
+  $("region").innerHTML = insta ? "<option>글로벌</option>" :
+    Object.entries(REGIONS).map(([k, n]) => `<option value="${k}" ${k === state.region ? "selected" : ""}>${n}</option>`).join("");
+
+  const all = periods(), cur = all.at(-1), prev = all.at(-2);
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone:"Asia/Seoul" });
+  $("warn").hidden = !cur || day(cur.at) === today;
+  if (!cur) {
+    $("meta").textContent = "";
+    $("list").innerHTML = `<li class="empty">아직 수집한 ${insta ? "Instagram" : "TikTok"} 데이터가 없어요.</li>`;
+  } else {
+    $("warn").textContent = `오늘 수집분이 없어 ${+cur.at.slice(5,7)}월 ${+cur.at.slice(8,10)}일 기록을 보여드려요.`;
+    $("meta").textContent = state.mode === "live"
+      ? `${when(cur.at)} 수집 (KST) · ${prev ? "직전 수집 대비" : "비교할 이전 기록 없음"}`
+      : `${+cur.at.slice(5,7)}월 ${+cur.at.slice(8,10)}일 하루 합산 · 수집 ${cur.count}회 · ${prev ? "이전 날짜 대비" : "비교할 이전 날짜 없음"}`;
+    $("list").innerHTML = cur.rows.map((it) => {
+      const sub = [it.posts != null ? "게시물 " + num(it.posts) : null, it.views != null ? "조회 " + num(it.views) : null].filter(Boolean).join(" · ");
+      const open = state.open === it.key;
+      return `<li><button type="button" class="row" data-k="${esc(it.key)}" aria-expanded="${open}">
+        <span class="rk">${it.rank}</span><span class="name">${esc(it.title)}<small>${esc(sub)}</small></span>${changeBadge(it, prev)}</button>
+        ${open ? detail(it, all) : ""}</li>`;
+    }).join("");
+  }
+  $("foot").textContent = insta
+    ? "Instagram 공개 인기 페이지의 첫 번째 주제 목록 순서이며 국가 구분이 없어요."
+    : "TikTok Creative Center의 최근 7일 인기 해시태그예요." + (state.region === "ALL" ? " 전체는 국가별 순위 점수를 합산했어요." : "");
+}
+
+$("app").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.p) { state.platform = b.dataset.p; state.open = null; }
+  else if (b.dataset.mode) { state.mode = b.dataset.mode; state.open = null; }
+  else if (b.dataset.k !== undefined) state.open = state.open === b.dataset.k ? null : b.dataset.k;
+  render();
+});
+$("region").addEventListener("change", (e) => { state.region = e.target.value; state.open = null; render(); });
+
+$("lock").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("go").disabled = true; $("err").textContent = "확인 중…";
+  try {
+    await unlock($("pw").value);
+    $("pw").value = ""; $("lock").hidden = true; $("app").hidden = false; render();
+  } catch (x) {
+    $("err").textContent = x.name === "OperationError" ? "비밀번호가 달라요." : "데이터를 불러오지 못했어요.";
+  }
+  $("go").disabled = false;
+});
+</script>
+</body>
+</html>
