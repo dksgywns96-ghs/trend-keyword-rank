@@ -29,7 +29,7 @@
   .modes button { background:none; border:0; border-bottom:3px solid transparent; padding:10px 2px; color:var(--muted); font-weight:700; }
   .modes button.on { color:var(--text); border-bottom-color:var(--accent); }
   .modes select { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:13px; }
-  #date { margin-left:auto; } #region { margin-left:-10px; }
+  #region { margin-left:-10px; }
   .meta { color:var(--muted); font-size:12px; margin:10px 0 4px; }
   .warn { color:var(--warn); font-size:12px; margin:4px 0; }
   ol { list-style:none; margin:0; padding:0; }
@@ -47,6 +47,13 @@
   .detail a { color:var(--cyan); }
   .detail svg { display:block; width:100%; height:48px; margin:4px 0 10px; }
   .empty { color:var(--muted); text-align:center; padding:48px 12px; }
+  .tabs { display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--line); }
+  .tabs button { flex:1; background:none; border:0; border-bottom:3px solid transparent; padding:10px 0; color:var(--muted); font-weight:700; }
+  .tabs button.on { color:var(--text); border-bottom-color:var(--cyan); }
+  .modes .push { margin-left:auto; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:3px; }
+  .chip { font-size:11px; font-weight:600; border:1px solid var(--line); border-radius:99px; padding:0 7px; color:var(--cyan); }
+  h2 { font-size:15px; margin:26px 0 2px; }
   .foot { color:var(--muted); font-size:12px; margin-top:20px; }
 </style>
 </head>
@@ -61,27 +68,42 @@
   </form>
 
   <div id="app" hidden>
-    <h1>인기 키워드 TOP 10</h1>
+    <h1>트렌드 · 밈 · IP</h1>
+    <div class="tabs">
+      <button type="button" data-view="rank">인기 순위</button>
+      <button type="button" data-view="meme">밈 후보</button>
+      <button type="button" data-view="ip">유행 IP</button>
+    </div>
     <div class="platforms" id="platforms"></div>
-    <div class="modes">
+    <div class="modes" id="rankbar">
       <button type="button" data-mode="live">실시간</button>
       <button type="button" data-mode="today">투데이</button>
-      <select id="date" aria-label="날짜"></select>
+      <select id="date" class="push" aria-label="날짜"></select>
       <select id="region" aria-label="국가"></select>
+    </div>
+    <div class="modes" id="ipbar">
+      <button type="button" data-period="7">주간</button>
+      <button type="button" data-period="30">월간</button>
+      <button type="button" data-period="90">분기</button>
+      <select id="cat" class="push" aria-label="IP 분류"></select>
     </div>
     <div class="meta" id="meta"></div>
     <div class="warn" id="warn" hidden></div>
     <ol id="list"></ol>
+    <div id="more"></div>
     <div class="foot" id="foot"></div>
   </div>
 </div>
 
 <script>
 const TOP = 10;
-const REGIONS = { ALL:"전체", KR:"한국", US:"미국", JP:"일본", GB:"영국" };
+const REGIONS = { ALL:"전체", GB:"영국", US:"미국", JP:"일본", KR:"한국(12/2까지)" };
+const INDUSTRY = { Gaming:"게임", Entertainment:"엔터" };
+const SIGNAL = /challenge|챌린지|チャレンジ|dance|댄스|ダンス|meme|밈|ミーム|pov|core$|trend|remix|리믹스/i;
 const STAGES = { rising:"상승 중", peaking:"정점", fading:"하락세", steady:"유지" };
-const state = { platform:"tiktok", mode:"live", region:"KR", date:"", open:null };
-let SNAPS = [];
+const state = { view:"rank", platform:"tiktok", mode:"live", region:"GB", date:"", period:"7", cat:"", open:null };
+let SNAPS = [], IPS = [], DICT = [], FILTERS = {};
+const limit = () => state.platform === "tiktok" && state.region === "GB" ? 30 : TOP;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -101,21 +123,22 @@ async function unlock(password) {
   const text = f.gz
     ? await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
     : new TextDecoder().decode(plain);
-  SNAPS = JSON.parse(text).snapshots;
-  if (!SNAPS.some((s) => s.lists["tiktok:KR"])) state.region = "ALL";
+  const all = JSON.parse(text);
+  SNAPS = all.snapshots; IPS = all.ip || []; DICT = all.dict || []; FILTERS = all.filters || {};
+  if (!SNAPS.at(-1)?.lists["tiktok:GB"]) state.region = "ALL";
 }
 
-// 여러 목록을 순위 점수(11-순위) 합산으로 하나의 1~10위로 만든다.
+// 여러 목록을 순위 점수(31-순위) 합산으로 하나의 순위로 만든다.
 function merge(lists) {
   const map = new Map();
   for (const rows of lists) for (const it of rows) {
     const m = map.get(it.key) || { score:0, best:99, hits:0 };
-    m.score += TOP + 1 - it.rank; m.best = Math.min(m.best, it.rank); m.hits++; m.item = it;
+    m.score += 31 - it.rank; m.best = Math.min(m.best, it.rank); m.hits++; m.item = it;
     map.set(it.key, m);
   }
   return [...map.values()]
     .sort((a, b) => b.score - a.score || a.best - b.best || a.item.key.localeCompare(b.item.key))
-    .slice(0, TOP)
+    .slice(0, limit())
     .map((m, i) => ({ ...m.item, rank:i + 1, best:m.best, hits:m.hits }));
 }
 
@@ -138,7 +161,7 @@ function periods() {
 function changeBadge(it, prev) {
   if (!prev) return '<span class="ch">–</span>';
   const old = prev.rows.find((p) => p.key === it.key);
-  if (!old) return '<span class="ch new">NEW</span>';
+  if (!old) return it.rank > prev.rows.length ? '<span class="ch">–</span>' : '<span class="ch new">NEW</span>';
   const d = old.rank - it.rank;
   if (d > 0) return `<span class="ch up">▲${d}</span>`;
   if (d < 0) return `<span class="ch down">▼${-d}</span>`;
@@ -170,22 +193,136 @@ function detail(it, all) {
   return `<div class="detail">${spark(it.spark)}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${link}</div>`;
 }
 
+const norm = (s) => String(s).toLowerCase().replace(/[#\s_\-:'’.]/g, "");
+const findIp = (title) => {
+  const n = norm(title);
+  return DICT.find((d) => d.keys.some((k) => k[0] === "=" ? n === norm(k.slice(1)) : n.includes(norm(k))));
+};
+const excluded = (title) => {
+  const n = norm(title);
+  return (FILTERS.exact || []).some((k) => n === norm(k)) || (FILTERS.contains || []).some((k) => n.includes(norm(k)));
+};
+const where = (name) => name === "instagram:GLOBAL" ? "Instagram" : "TikTok " + (REGIONS[name.split(":")[1]] || "").replace(/\(.*/, "");
+const safeLink = (u, label) => /^https:\/\//.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>` : "";
+const md = (iso) => `${+iso.slice(5,7)}/${+iso.slice(8,10)}`;
+
+function fillDates(dates) {
+  if (!dates.includes(state.date)) state.date = "";
+  $("date").hidden = !dates.length;
+  $("date").innerHTML = '<option value="">최신</option>' +
+    dates.map((d) => `<option value="${esc(d)}" ${d === state.date ? "selected" : ""}>${esc(d)}</option>`).join("");
+}
+
+// 밈 후보: 그날 마지막 수집에서 광고·일반 태그와 알려진 IP를 빼고, 밈 신호가 있는 것만 점수순으로
+function renderMeme() {
+  const dates = [...new Set(SNAPS.map((s) => day(s.at)))].reverse();
+  fillDates(dates);
+  const upto = state.date ? SNAPS.filter((s) => day(s.at) <= state.date) : SNAPS;
+  const cur = upto.at(-1);
+  const found = new Map();
+  for (const [name, rows] of Object.entries(cur?.lists || {})) {
+    const prev = upto.slice(0, -1).reverse().find((s) => s.lists[name])?.lists[name];
+    for (const it of rows) {
+      if (excluded(it.title) || findIp(it.title)) continue;
+      const old = prev?.find((p) => p.key === it.key);
+      const why = [];
+      let score = 0;
+      if (SIGNAL.test(it.title)) { score += 3; why.push("챌린지·밈 단어"); }
+      if (prev && !old && it.rank <= prev.length) { score += 2; why.push("새로 진입"); }
+      if (old && old.rank > it.rank) { score += 1; why.push(`순위 ▲${old.rank - it.rank}`); }
+      if (it.stage === "rising") { score += 2; why.push("상승 중"); }
+      if (!score) continue;
+      const m = found.get(it.key) || { item:it, score:0, why:new Set(), at:[] };
+      m.score = Math.max(m.score, score) + (m.at.length ? 1 : 0);
+      why.forEach((w) => m.why.add(w)); m.at.push(`${where(name)} ${it.rank}위`);
+      found.set(it.key, m);
+    }
+  }
+  const list = [...found.values()].sort((a, b) => b.score - a.score || a.item.rank - b.item.rank).slice(0, 30);
+  $("meta").textContent = cur ? `${when(cur.at)} 수집 기준 · 후보 ${list.length}개` : "";
+  $("list").innerHTML = list.map((m, i) => {
+    const open = state.open === m.item.key;
+    return `<li><button type="button" class="row" data-k="${esc(m.item.key)}" aria-expanded="${open}"><span class="rk">${i + 1}</span>
+      <span class="name">${esc(m.item.title)}<small>${esc(m.at.join(" · "))}</small>
+      <span class="chips">${[...m.why].map((w) => `<span class="chip">${esc(w)}</span>`).join("")}</span></span></button>
+      ${open ? `<div class="detail">${spark(m.item.spark)}${safeLink(m.item.url, "영상 보러 가기")}</div>` : ""}</li>`;
+  }).join("") || '<li class="empty">이 날짜에는 조건에 맞는 밈 후보가 없어요.</li>';
+  $("foot").textContent = "자동으로 거른 후보라서 밈이 아닌 것이 섞일 수 있어요. 사용자의 나이는 알 수 없으니 영상을 보고 판단하세요.";
+}
+
+function renderIp() {
+  const cats = [...new Set(DICT.map((d) => d.cat))];
+  $("cat").innerHTML = '<option value="">전체 분류</option>' +
+    cats.map((c) => `<option ${c === state.cat ? "selected" : ""}>${esc(c)}</option>`).join("");
+  document.querySelectorAll("[data-period]").forEach((b) => b.classList.toggle("on", b.dataset.period === state.period));
+  const entry = IPS.filter((e) => e.period === state.period).at(-1);
+  const found = new Map(), others = new Map();
+  function add(it, name, label, weight, fromIpList) {
+    const ip = findIp(it.title);
+    if (!ip) {
+      if (fromIpList && !excluded(it.title)) {
+        const o = others.get(it.key) || { it, score:0, at:new Set() };
+        o.score += weight; o.at.add(`${label} ${it.rank}위`); others.set(it.key, o);
+      }
+      return;
+    }
+    const m = found.get(ip.name) || { ip, score:0, tags:new Map() };
+    m.score += weight;
+    m.tags.set(name + it.key, { it, label });
+    found.set(ip.name, m);
+  }
+  for (const [name, rows] of Object.entries(entry?.lists || {})) {
+    const [region, industry] = name.split(":");
+    for (const it of rows) add(it, name, `${REGIONS[region]} ${INDUSTRY[industry]}`, 1 - (it.rank - 1) / (rows.length + 1), true);
+  }
+  // 주간·월간은 매일 모은 순위도 함께 본다(분기는 보관 기간이 짧아 TikTok 90일 목록만)
+  const span = { "7":7, "30":31 }[state.period];
+  const last = SNAPS.at(-1);
+  const daily = span && last ? SNAPS.filter((s) => Date.parse(day(last.at)) - Date.parse(day(s.at)) < span * 864e5) : [];
+  for (const s of daily) for (const [name, rows] of Object.entries(s.lists))
+    for (const it of rows) add(it, name, where(name), (1 - (it.rank - 1) / (rows.length + 1)) / daily.length, false);
+
+  const list = [...found.values()].filter((m) => !state.cat || m.ip.cat === state.cat).sort((a, b) => b.score - a.score);
+  const span_text = { "7":"최근 7일", "30":"최근 30일", "90":"최근 90일" }[state.period];
+  $("meta").textContent = `${span_text} · ` + (entry ? `게임·엔터 목록 ${md(entry.at)} 수집` : "게임·엔터 목록 아직 없음") +
+    (daily.length ? ` + 매일 순위 ${md(daily[0].at)}~${md(last.at)}` : "");
+  $("list").innerHTML = list.map((m, i) => {
+    const open = state.open === m.ip.name;
+    const tags = [...m.tags.values()];
+    return `<li><button type="button" class="row" data-k="${esc(m.ip.name)}" aria-expanded="${open}"><span class="rk">${i + 1}</span>
+      <span class="name">${esc(m.ip.name)}<small>${esc([...new Set(tags.map((t) => t.it.title))].slice(0, 3).join(" "))}</small>
+      <span class="chips"><span class="chip">${esc(m.ip.cat)}</span></span></span></button>
+      ${open ? `<div class="detail">${tags.map((t) => `<div>${esc(t.label)} ${t.it.rank}위 · ${safeLink(t.it.url, t.it.title)}${t.it.views ? " · 조회 " + num(t.it.views) : ""}</div>`).join("")}</div>` : ""}</li>`;
+  }).join("") || '<li class="empty">해당하는 IP가 없어요.</li>';
+  const rest = [...others.values()].sort((a, b) => b.score - a.score).slice(0, 20);
+  $("more").innerHTML = rest.length && !state.cat ? `<h2>분류 전 키워드</h2><div class="meta">게임·엔터 목록에 있지만 IP 사전에 없는 것. 새 IP나 밈일 수 있어요.</div>
+    <ol>${rest.map((o) => `<li class="row"><span class="name">${safeLink(o.it.url, o.it.title) || esc(o.it.title)}<small>${esc([...o.at].join(" · "))}</small></span></li>`).join("")}</ol>` : "";
+  $("foot").textContent = "IP 순위는 목록 내 순위를 합산한 자체 점수예요. IP 이름은 직접 만든 사전(ip_dict.json)으로 묶어서 빠지는 것이 있을 수 있어요. 게임·엔터 목록은 미국·일본 기준이에요.";
+}
+
 function render() {
+  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
+  const rank = state.view === "rank";
+  $("platforms").hidden = !rank;
+  $("rankbar").hidden = state.view === "ip";
+  $("ipbar").hidden = state.view !== "ip";
+  document.querySelectorAll("[data-mode]").forEach((b) => b.hidden = !rank);
+  $("region").hidden = !rank;
+  $("more").innerHTML = "";
+  if (!rank) $("warn").hidden = true;
+  if (state.view === "meme") return renderMeme();
+  if (state.view === "ip") return renderIp();
   const insta = state.platform === "instagram";
   $("platforms").innerHTML = [["tiktok","TikTok"],["instagram","Instagram"]]
     .map(([k, n]) => `<button type="button" data-p="${k}" class="${k === state.platform ? "on" : ""}">${n}</button>`).join("");
   document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === state.mode));
-  $("region").hidden = false;
   $("region").disabled = insta;
   $("region").innerHTML = insta ? "<option>글로벌</option>" :
     Object.entries(REGIONS).map(([k, n]) => `<option value="${k}" ${k === state.region ? "selected" : ""}>${n}</option>`).join("");
 
   const every = periods();
   const dates = [...new Set(every.map((p) => day(p.at)))].reverse();
-  if (!dates.includes(state.date)) state.date = "";
-  $("date").hidden = !dates.length;
-  $("date").innerHTML = '<option value="">최신</option>' +
-    dates.map((d) => `<option value="${esc(d)}" ${d === state.date ? "selected" : ""}>${esc(d)}</option>`).join("");
+  fillDates(dates);
   // 날짜를 고르면 그 날짜까지의 기록만 본다.
   const all = state.date ? every.filter((p) => day(p.at) <= state.date) : every;
   const cur = all.at(-1), prev = all.at(-2);
@@ -215,13 +352,16 @@ function render() {
 $("app").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.p) { state.platform = b.dataset.p; state.open = null; }
+  if (b.dataset.view) { state.view = b.dataset.view; state.open = null; }
+  else if (b.dataset.period) { state.period = b.dataset.period; state.open = null; }
+  else if (b.dataset.p) { state.platform = b.dataset.p; state.open = null; }
   else if (b.dataset.mode) { state.mode = b.dataset.mode; state.open = null; }
   else if (b.dataset.k !== undefined) state.open = state.open === b.dataset.k ? null : b.dataset.k;
   render();
 });
 $("region").addEventListener("change", (e) => { state.region = e.target.value; state.open = null; render(); });
 
+$("cat").addEventListener("change", (e) => { state.cat = e.target.value; state.open = null; render(); });
 $("date").addEventListener("change", (e) => { state.date = e.target.value; state.open = null; render(); });
 
 $("lock").addEventListener("submit", async (e) => {
