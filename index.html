@@ -28,7 +28,8 @@
   .modes { display:flex; align-items:center; gap:18px; border-bottom:1px solid var(--line); }
   .modes button { background:none; border:0; border-bottom:3px solid transparent; padding:10px 2px; color:var(--muted); font-weight:700; }
   .modes button.on { color:var(--text); border-bottom-color:var(--accent); }
-  .modes select { margin-left:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:13px; }
+  .modes select { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:13px; }
+  #date { margin-left:auto; } #region { margin-left:-10px; }
   .meta { color:var(--muted); font-size:12px; margin:10px 0 4px; }
   .warn { color:var(--warn); font-size:12px; margin:4px 0; }
   ol { list-style:none; margin:0; padding:0; }
@@ -65,6 +66,7 @@
     <div class="modes">
       <button type="button" data-mode="live">실시간</button>
       <button type="button" data-mode="today">투데이</button>
+      <select id="date" aria-label="날짜"></select>
       <select id="region" aria-label="국가"></select>
     </div>
     <div class="meta" id="meta"></div>
@@ -78,7 +80,7 @@
 const TOP = 10;
 const REGIONS = { ALL:"전체", KR:"한국", US:"미국", JP:"일본", GB:"영국" };
 const STAGES = { rising:"상승 중", peaking:"정점", fading:"하락세", steady:"유지" };
-const state = { platform:"tiktok", mode:"live", region:"KR", open:null };
+const state = { platform:"tiktok", mode:"live", region:"KR", date:"", open:null };
 let SNAPS = [];
 
 const $ = (id) => document.getElementById(id);
@@ -96,7 +98,10 @@ async function unlock(password) {
   const key = await crypto.subtle.deriveKey({ name:"PBKDF2", salt:bytes(f.salt), iterations:f.iter, hash:"SHA-256" },
     base, { name:"AES-GCM", length:256 }, false, ["decrypt"]);
   const plain = await crypto.subtle.decrypt({ name:"AES-GCM", iv:bytes(f.iv) }, key, bytes(f.data));
-  SNAPS = JSON.parse(new TextDecoder().decode(plain)).snapshots;
+  const text = f.gz
+    ? await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+    : new TextDecoder().decode(plain);
+  SNAPS = JSON.parse(text).snapshots;
   if (!SNAPS.some((s) => s.lists["tiktok:KR"])) state.region = "ALL";
 }
 
@@ -175,9 +180,17 @@ function render() {
   $("region").innerHTML = insta ? "<option>글로벌</option>" :
     Object.entries(REGIONS).map(([k, n]) => `<option value="${k}" ${k === state.region ? "selected" : ""}>${n}</option>`).join("");
 
-  const all = periods(), cur = all.at(-1), prev = all.at(-2);
+  const every = periods();
+  const dates = [...new Set(every.map((p) => day(p.at)))].reverse();
+  if (!dates.includes(state.date)) state.date = "";
+  $("date").hidden = !dates.length;
+  $("date").innerHTML = '<option value="">최신</option>' +
+    dates.map((d) => `<option value="${esc(d)}" ${d === state.date ? "selected" : ""}>${esc(d)}</option>`).join("");
+  // 날짜를 고르면 그 날짜까지의 기록만 본다.
+  const all = state.date ? every.filter((p) => day(p.at) <= state.date) : every;
+  const cur = all.at(-1), prev = all.at(-2);
   const today = new Date().toLocaleDateString("sv-SE", { timeZone:"Asia/Seoul" });
-  $("warn").hidden = !cur || day(cur.at) === today;
+  $("warn").hidden = !cur || !!state.date || day(cur.at) === today;
   if (!cur) {
     $("meta").textContent = "";
     $("list").innerHTML = `<li class="empty">아직 수집한 ${insta ? "Instagram" : "TikTok"} 데이터가 없어요.</li>`;
@@ -208,6 +221,8 @@ $("app").addEventListener("click", (e) => {
   render();
 });
 $("region").addEventListener("change", (e) => { state.region = e.target.value; state.open = null; render(); });
+
+$("date").addEventListener("change", (e) => { state.date = e.target.value; state.open = null; render(); });
 
 $("lock").addEventListener("submit", async (e) => {
   e.preventDefault();
