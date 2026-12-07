@@ -378,13 +378,14 @@ const where = (name) => name === "instagram:GLOBAL" ? "Instagram" : "TikTok " + 
 const dot = (name) => `<span class="pdot ${String(name).startsWith("instagram") ? "ig" : "tt"}"></span>`;
 
 // 목록 줄: 순위 · 키워드(+한국어 뜻·분류·NEW/밈) · 작은 추세선 · 변화
-const FIELD_NAME = { roblox:"로블록스", minecraft:"마인크래프트", animation:"애니메이션" };
+const FIELD_NAME = { roblox:"로블록스", minecraft:"마인크래프트", animation:"애니메이션", team:"우리 팀 주제" };
 function kwCell(it, extra) {
   const x = EXPLAIN[it.key] || {};
   const ip = findIp(it.title);
   const f = FIELD_NAME[FIELD[it.key]];
   const badges = (x.meme ? '<span class="badge meme">밈</span>' : "") + (ip ? `<span class="badge gray">${esc(ip.cat)}</span>` : "")
-    + (f ? `<span class="badge ours" title="팀 구독 채널(${f}) 최근 영상 · 자주 쓰는 낱말과 겹쳐요">우리 분야 · ${f}</span>` : "");
+    + (FIELD[it.key] === "team" ? '<span class="badge ours" title="우리 팀 채널 영상 제목 · 태그와 겹쳐요">우리 팀 주제</span>'
+      : f ? `<span class="badge ours" title="팀 구독 채널(${f}) 최근 영상 · 자주 쓰는 낱말과 겹쳐요">우리 분야 · ${f}</span>` : "");
   return `<div class="kw"><span class="t">${esc(it.title)}</span>${badges}
     ${x.ko ? `<span class="ko">${esc(x.ko)}</span>` : ""}${extra ? `<span class="sub">${extra}</span>` : ""}</div>`;
 }
