@@ -221,7 +221,7 @@ document.querySelectorAll(".sitenav a").forEach(a=>a.onclick=e=>{
 </div>
 
 <script>
-const TOP = 10;
+const TOP = 20;  // 2026-12-07 10 → 20 (예전 기록은 10위까지)
 const EVERY_DAYS = 2;  // collect.py 의 EVERY_DAYS 와 같게 (이틀에 한 번 12:00 수집)
 const REGIONS = { ALL:"전체", GB:"영국", US:"미국", JP:"일본", KR:"한국(12/2까지)" };
 const INDUSTRY = { Gaming:"게임", Entertainment:"엔터" };
@@ -295,18 +295,26 @@ function listsOf(snap) {
 }
 
 // 비교 단위: 실시간 = 수집 1회, 투데이 = 하루치 합산
+// depth = 그 기록의 목록이 몇 위까지 있는지(예전 10, 지금 20), keys = 그 기록의 모든 키워드
+function period(at, count, lists) {
+  return { at, count, rows:merge(lists), depth:Math.min(...lists.map((l) => l.length)),
+           keys:new Set(lists.flatMap((l) => l.map((r) => r.key))) };
+}
 function periods() {
   const snaps = SNAPS.filter((s) => listsOf(s).length);
-  if (state.mode === "live") return snaps.map((s) => ({ at:s.at, count:1, rows:merge(listsOf(s)) }));
+  if (state.mode === "live") return snaps.map((s) => period(s.at, 1, listsOf(s)));
   const days = new Map();
   for (const s of snaps) days.set(day(s.at), [...(days.get(day(s.at)) || []), s]);
-  return [...days.values()].map((g) => ({ at:g.at(-1).at, count:g.length, rows:merge(g.flatMap(listsOf)) }));
+  return [...days.values()].map((g) => period(g.at(-1).at, g.length, g.flatMap(listsOf)));
 }
 
-function change(it, prev) {
+// NEW 는 양쪽 기록에 다 있는 순위 범위 안에서만 판단한다. 예전 기록이 10위까지면 지금 11~20위는 비교하지 않는다(–).
+function change(it, prev, cur) {
   if (!prev) return '<span class="chg same">–</span>';
   const old = prev.rows.find((p) => p.key === it.key);
-  if (!old) return it.rank > prev.rows.length ? '<span class="chg same">–</span>' : '<span class="chg"><span class="badge new">NEW</span></span>';
+  const depth = Math.min(prev.depth, cur.depth);
+  if (!old) return (it.best ?? it.rank) <= depth && !prev.keys.has(it.key)
+    ? '<span class="chg"><span class="badge new">NEW</span></span>' : '<span class="chg same">–</span>';
   const d = old.rank - it.rank;
   if (d > 0) return `<span class="chg up">▲${d}</span>`;
   if (d < 0) return `<span class="chg down">▼${-d}</span>`;
@@ -520,7 +528,7 @@ function renderRank() {
     SHOWN = cur.rows.map((it) => ({ key:it.key, html:() => detailHtml(it, ctx, statsHtml(it, all)) }));
     $("list").innerHTML = cur.rows.map((it) => {
       const sub = [it.posts != null ? "게시물 " + num(it.posts) : null, it.views != null ? "조회 " + num(it.views) : null].filter(Boolean).join(" · ");
-      return rowHtml(it.rank, it.key, kwCell(it, esc(sub)) + sparkSvg(it.spark, "", 64, 20) + change(it, prev));
+      return rowHtml(it.rank, it.key, kwCell(it, esc(sub)) + sparkSvg(it.spark, "", 64, 20) + change(it, prev, cur));
     }).join("");
   }
   $("foot").textContent = insta
