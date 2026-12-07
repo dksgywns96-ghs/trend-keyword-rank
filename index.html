@@ -93,9 +93,6 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 /* ── 키워드 랭킹만의 규칙 (색은 공통 변수만) ── */
 [hidden]{display:none !important}
 button{font:inherit;color:inherit}
-.lock p{margin:0;color:var(--sub);font-size:14px}
-.lock form{display:flex;flex-direction:column;gap:8px;width:100%;max-width:320px}
-#err{color:var(--err);min-height:1.5em;font-size:13px;text-align:center}
 .bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 12px}
 .bar .chips{margin:0}
 .bar .push{margin-left:auto;display:flex;gap:6px}
@@ -143,10 +140,10 @@ h2.sec{font-size:15px;font-weight:600;margin:24px 0 6px}
 </nav>
 <script>
 (()=>{
-const KEYS={dashUrl:1,dlUrl:0};
+const KEYS={dashUrl:"https",dlUrl:"http",trendPw:"pw"};
 const get=k=>{try{return localStorage.getItem(k)||""}catch(_){return""}};
 const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}};
-const ok=(k,u)=>KEYS[k]?/^https:\/\/\S+$/.test(u):/^https?:\/\/\S+$/.test(u);
+const ok=(k,u)=>typeof u==="string"&&(KEYS[k]==="pw"?u.length>0&&u.length<=200:KEYS[k]==="https"?/^https:\/\/\S+$/.test(u):/^https?:\/\/\S+$/.test(u));
 const m=location.hash.match(/^#sn=([^&]*)$/);
 if(m){try{const d=JSON.parse(decodeURIComponent(m[1]));for(const k in KEYS)if(typeof d[k]==="string"&&ok(k,d[k]))set(k,d[k])}catch(_){}
   history.replaceState(null,"",location.pathname+location.search)}
@@ -162,7 +159,7 @@ document.querySelectorAll(".sitenav a").forEach(a=>a.onclick=e=>{
     u=get(k);
     if(!u||e.altKey){
       u=(prompt(name+"의 링크를 붙여 넣으세요.\n(한 번만 넣으면 메뉴의 다른 사이트에도 같이 기억돼요. 바꾸려면 Alt(Option)를 누른 채 클릭)",u)||"").trim().replace(/#.*$/,"");
-      if(!ok(k,u)){if(u)alert((KEYS[k]?"https://":"http:// 또는 https://")+" 로 시작하는 링크를 넣어 주세요.");return}
+      if(!ok(k,u)){if(u)alert((KEYS[k]==="https"?"https://":"http:// 또는 https://")+" 로 시작하는 링크를 넣어 주세요.");return}
       set(k,u);
     }
   }
@@ -170,16 +167,38 @@ document.querySelectorAll(".sitenav a").forEach(a=>a.onclick=e=>{
 });
 })();
 </script>
+<!-- 공통 잠금(2026-12-07): 다섯 사이트가 같은 비밀번호 하나를 써요. 한 번 맞히면 이 브라우저에 기억(trendPw)하고,
+     메뉴로 다른 사이트에 갈 때 위 스크립트가 # 뒤로 함께 넘겨서 다시 묻지 않아요.
+     쓰는 법: 사이트 스크립트에서  const pw = await trendLock(verify)  — verify(pw) 는 맞으면 true 를 돌려주는 사이트별 확인 함수
+     (암호화 사이트 = 복호화 성공 여부, 서버 사이트 = 서버 확인 결과). 잠금 동안 body 에 locked 가 붙고, 메뉴와 잠금 화면만 보여요. -->
+<style>
+body.locked>*:not(.sitenav):not(#trendlock):not(script):not(style){display:none!important}
+#trendlock form{display:flex;gap:8px;width:min(340px,90vw)}#trendlock input{flex:1}
+#trendlock .msg{min-height:1.5em;color:var(--err)}
+</style>
+<script>
+window.trendLock=async function(verify){
+  const K="trendPw";
+  const get=()=>{try{return localStorage.getItem(K)||""}catch(_){return""}};
+  const set=v=>{try{v?localStorage.setItem(K,v):localStorage.removeItem(K)}catch(_){}};
+  const tryPw=async p=>{try{return !!(await verify(p))}catch(_){return false}};
+  const saved=get();
+  if(saved){if(await tryPw(saved))return saved;set("")}
+  document.body.classList.add("locked");
+  const box=document.createElement("div");box.id="trendlock";box.className="lock";
+  box.innerHTML='<h1>트렌드 사이트</h1><div class="sub">비밀번호를 한 번 넣으면 이 컴퓨터에서는 다시 묻지 않아요.</div>'
+   +'<form><input type="password" autocomplete="current-password" aria-label="비밀번호" placeholder="비밀번호"><button class="btn primary">열기</button></form><div class="msg" role="alert"></div>';
+  const nav=document.querySelector(".sitenav");nav?nav.after(box):document.body.prepend(box);
+  const inp=box.querySelector("input"),msg=box.querySelector(".msg");inp.focus();
+  return new Promise(res=>{box.querySelector("form").onsubmit=async e=>{e.preventDefault();
+    const p=inp.value;if(!p){msg.textContent="비밀번호를 넣어 주세요.";return}
+    msg.textContent="확인 중…";
+    if(await tryPw(p)){set(p);box.remove();document.body.classList.remove("locked");res(p)}
+    else{msg.textContent="비밀번호가 맞지 않아요.";inp.select()}}});
+};
+</script>
 <div class="wrap">
-  <div class="lock" id="lockbox">
-    <h1>인기 키워드 랭킹</h1>
-    <p>비밀번호를 입력해야 볼 수 있어요.</p>
-    <form id="lock">
-      <input id="pw" type="password" autocomplete="current-password" aria-label="비밀번호" required>
-      <button id="go" class="btn primary">열기</button>
-      <div id="err" role="alert"></div>
-    </form>
-  </div>
+  <div class="note err" id="loaderr" hidden>데이터를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div>
 
   <div id="app" hidden>
     <div class="ph">
@@ -221,7 +240,7 @@ document.querySelectorAll(".sitenav a").forEach(a=>a.onclick=e=>{
 </div>
 
 <script>
-const TOP = 20;  // 2026-12-07 10 → 20 (예전 기록은 10위까지)
+const TOP = 10;  // 영국만 30 (limit 참고)
 const EVERY_DAYS = 2;  // collect.py 의 EVERY_DAYS 와 같게 (이틀에 한 번 12:00 수집)
 const REGIONS = { ALL:"전체", GB:"영국", US:"미국", JP:"일본", KR:"한국(12/2까지)" };
 const INDUSTRY = { Gaming:"게임", Entertainment:"엔터" };
@@ -242,10 +261,8 @@ const when = (iso) => `${+iso.slice(5,7)}월 ${+iso.slice(8,10)}일 ${iso.slice(
 const md = (iso) => `${+iso.slice(5,7)}/${+iso.slice(8,10)}`;
 const safeLink = (u, label) => /^https:\/\//.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>` : "";
 
-async function unlock(password) {
-  const r = await fetch("data.json", { cache:"no-store" });
-  if (!r.ok) throw new Error("load");
-  const f = await r.json();
+// 비밀번호가 맞으면(복호화 성공) 데이터를 채우고 true. 틀리면 OperationError 가 난다.
+async function unlock(f, password) {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password.normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
   const key = await crypto.subtle.deriveKey({ name:"PBKDF2", salt:bytes(f.salt), iterations:f.iter, hash:"SHA-256" },
     base, { name:"AES-GCM", length:256 }, false, ["decrypt"]);
@@ -308,7 +325,7 @@ function periods() {
   return [...days.values()].map((g) => period(g.at(-1).at, g.length, g.flatMap(listsOf)));
 }
 
-// NEW 는 양쪽 기록에 다 있는 순위 범위 안에서만 판단한다. 예전 기록이 10위까지면 지금 11~20위는 비교하지 않는다(–).
+// NEW 는 양쪽 기록에 다 있는 순위 범위 안에서만 판단한다(목록 길이가 다른 기록끼리 비교해도 가짜 NEW 가 안 생기게).
 function change(it, prev, cur) {
   if (!prev) return '<span class="chg same">–</span>';
   const old = prev.rows.find((p) => p.key === it.key);
@@ -587,17 +604,20 @@ $("cat").addEventListener("change", (e) => { state.cat = e.target.value; state.o
 $("date").addEventListener("change", (e) => { state.date = e.target.value; state.open = null; render(); });
 matchMedia("(min-width:861px)").addEventListener("change", () => { if (!$("app").hidden) showDetail(); });
 
-$("lock").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  $("go").disabled = true; $("err").textContent = "확인 중…";
+// 공통 잠금: 다섯 사이트가 같은 비밀번호. 한 번 맞히면 이 브라우저에 기억돼 다시 묻지 않는다.
+(async () => {
+  let f;
   try {
-    await unlock($("pw").value);
-    $("pw").value = ""; $("lockbox").hidden = true; $("app").hidden = false; render();
-  } catch (x) {
-    $("err").textContent = x.name === "OperationError" ? "비밀번호가 달라요." : "데이터를 불러오지 못했어요.";
-  }
-  $("go").disabled = false;
-});
+    const r = await fetch("data.json", { cache:"no-store" });
+    if (!r.ok) throw new Error("load");
+    f = await r.json();
+  } catch (_) { $("loaderr").hidden = false; return; }
+  await trendLock(async (p) => {
+    try { await unlock(f, p); return true; }
+    catch (x) { if (x.name === "OperationError") return false; throw x; }
+  });
+  $("app").hidden = false; render();
+})();
 </script>
 </body>
 </html>
