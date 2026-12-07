@@ -135,12 +135,13 @@ h2.sec{font-size:15px;font-weight:600;margin:24px 0 6px}
 <a href="https://dksgywns96-ghs.github.io/youtube-monthly/" data-sub="monthly/">📺 월별 인기 영상</a>
 <a href="https://comment-analyzer-x6c3.onrender.com/" data-sub="comments/">💬 댓글 분석</a>
 <a href="#" class="savedlink" data-sub="" data-key="dashUrl" data-name="트렌드 대시보드" data-https="1" title="트렌드 대시보드 (비공개 링크 필요)">📈 트렌드 대시보드</a>
-<a href="https://dksgywns96-ghs.github.io/trend-keyword-rank/" class="on">🔑 키워드 랭킹</a>
+<a href="https://dksgywns96-ghs.github.io/trend-keyword-rank/" data-sub="keyword/" class="on">🔑 키워드 랭킹</a>
 <a href="#" class="savedlink" data-key="dlUrl" data-name="유튜브 다운로더" data-https="0" title="유튜브 다운로더 (내 맥이 켜져 있어야 열려요)">⬇️ 유튜브 다운로더</a>
+<a href="#" class="savedlink" data-key="trackUrl" data-name="계정 추적" data-https="0" title="계정 추적 (내 맥이 켜져 있어야 열려요)">👤 계정 추적</a>
 </nav>
 <script>
 (()=>{
-const KEYS={dashUrl:"https",dlUrl:"http",trendPw:"pw"};
+const KEYS={dashUrl:"https",dlUrl:"http",trackUrl:"http",trendPw:"pw"};
 const get=k=>{try{return localStorage.getItem(k)||""}catch(_){return""}};
 const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}};
 const ok=(k,u)=>typeof u==="string"&&(KEYS[k]==="pw"?u.length>0&&u.length<=200:KEYS[k]==="https"?/^https:\/\/\S+$/.test(u):/^https?:\/\/\S+$/.test(u));
@@ -255,7 +256,7 @@ const INDUSTRY = { Gaming:"게임", Entertainment:"엔터" };
 const SIGNAL = /challenge|챌린지|チャレンジ|dance|댄스|ダンス|meme|밈|ミーム|pov|core$|trend|remix|리믹스/i;
 const STAGES = { rising:"상승 중", peaking:"정점", fading:"하락세", steady:"유지" };
 const state = { view:"rank", platform:"tiktok", mode:"live", region:"GB", date:"", period:"7", cat:"", open:null };
-let SNAPS = [], IPS = [], DICT = [], FILTERS = {}, EXPLAIN = {};
+let SNAPS = [], IPS = [], DICT = [], FILTERS = {}, EXPLAIN = {}, IPX = {};
 let SHOWN = [];  // 지금 목록에 보이는 항목 { key, html(상세) }
 const limit = () => state.platform === "tiktok" && state.region === "GB" ? 30 : TOP;
 const wide = () => matchMedia("(min-width:861px)").matches;
@@ -279,7 +280,7 @@ async function unlock(f, password) {
     ? await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
     : new TextDecoder().decode(plain);
   const all = JSON.parse(text);
-  SNAPS = all.snapshots; IPS = all.ip || []; DICT = all.dict || []; FILTERS = all.filters || {}; EXPLAIN = all.explain || {};
+  SNAPS = all.snapshots; IPS = all.ip || []; DICT = all.dict || []; FILTERS = all.filters || {}; EXPLAIN = all.explain || {}; IPX = all.ipx || {};
   if (!SNAPS.at(-1)?.lists["tiktok:GB"]) state.region = "ALL";
 }
 
@@ -413,13 +414,30 @@ function detailHtml(it, ctx, extra) {
     ${extra || ""}`;
 }
 
+// 유행 IP AI 분석(맥이 claude 웹 검색으로 만들고 7일 동안 다시 씀)
+function ipxHtml(name) {
+  const x = IPX[name] || {};
+  if (!x.why) return `<p><span class="badge gray">AI 분석</span></p><p class="sub">분석 준비 중이에요. 다음 자동 갱신(12:30 · 18:30) 때 추가돼요.</p>`;
+  const src = (x.sources || []).map((u, i) => safeLink(u, "출처 " + (i + 1))).join(" ");
+  const vids = (x.videos || []).filter((v) => /^https:\/\//.test(v.url || "")).map((v) => `<a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">
+      ${/^https:\/\//.test(v.thumb || "") ? `<img class="thumb" src="${esc(v.thumb)}" alt="" loading="lazy">` : ""}<span class="vt">${esc(v.title)}</span>
+      ${v.views != null ? `<span class="num">조회수 ${num(v.views)}회</span>` : ""}<span class="sub">${esc([v.channel, v.date && md(v.date)].filter(Boolean).join(" · "))}</span></a>`).join("");
+  return `<p><span class="badge gray">AI 분석</span>${x.confidence === "low" ? ' <span class="badge warn">확실하지 않음</span>' : ""}</p>
+    <p><span class="sub">왜 지금</span> ${esc(x.why)}${x.when ? ` <span class="sub">(${esc(x.when)})</span>` : ""}</p>
+    ${x.where ? `<p><span class="sub">어디서</span> ${esc(x.where)}</p>` : ""}
+    ${x.idea ? `<p><span class="sub">우리 팀 아이디어</span> ${esc(x.idea)}</p>` : ""}
+    ${x.seen_in?.length ? `<p class="sub">다른 차트: ${esc(x.seen_in.join(" · "))}</p>` : ""}
+    <div class="sub">AI가 웹 검색으로 정리한 분석이라 틀릴 수 있어요. ${esc(x.at ? md(x.at) + " 작성" : "")} ${src}</div>
+    ${vids ? `<h3>관련 영상 (우리가 모은 인기 영상에서)</h3><div class="vids">${vids}</div>` : ""}`;
+}
+
 function statsHtml(it, all) {
   const history = all.slice(-7).map((p) => {
     const f = p.rows.find((r) => r.key === it.key);
     return `${md(p.at)}${state.mode === "live" ? " " + p.at.slice(11,16) : ""} ${f ? f.rank + "위" : "순위 밖"}`;
   });
   const rows = [
-    ["게시물", num(it.posts)], ["조회수", num(it.views)],
+    [state.platform === "instagram" ? "누적 게시물" : "게시물", num(it.posts)], ["조회수", num(it.views)],
     ["흐름", STAGES[it.stage]], ["분야", it.industry],
     ["대표 크리에이터", it.creators?.length ? it.creators.map((c) => "@" + c).join(", ") : null],
     ["순위 기록", history.join(" → ")],
@@ -511,6 +529,7 @@ function renderIp() {
   SHOWN = list.map((m) => {
     const tags = [...m.tags.values()];
     return { key:m.ip.name, html:() => `<h2>${esc(m.ip.name)}</h2><div class="sub">${esc(m.ip.cat)}</div>
+      ${ipxHtml(m.ip.name)}
       <h3>함께 오른 해시태그</h3>${tags.map((t) => `<p>${esc(t.label)} ${t.it.rank}위 · ${safeLink(t.it.url, t.it.title) || esc(t.it.title)}${t.it.views ? ` · <span class="num">조회 ${num(t.it.views)}</span>` : ""}${EXPLAIN[t.it.key]?.ko ? `<br><span class="sub">${esc(EXPLAIN[t.it.key].ko)}</span>` : ""}</p>`).join("")}` };
   });
   $("list").innerHTML = list.map((m, i) => {
@@ -526,10 +545,10 @@ function renderIp() {
 
 function renderRank() {
   const insta = state.platform === "instagram";
-  $("platforms").innerHTML = [["tiktok","TikTok","tt"],["instagram","Instagram","ig"]]
-    .map(([k, n, d]) => `<button type="button" class="chip${k === state.platform ? " on" : ""}" data-p="${k}"><span class="pdot ${d}"></span>${n}</button>`).join("");
+  $("platforms").innerHTML = [["tiktok","TikTok","tt"],["instagram","Instagram 인기 주제","ig"]]
+    .map(([k, n, d]) => `<button type="button" class="chip${k === state.platform ? " on" : ""}" data-p="${k}"${d === "ig" ? ' title="Instagram 인기 주제 (미국 중심 · 수집 순간 기준)"' : ""}><span class="pdot ${d}"></span>${n}</button>`).join("");
   $("region").disabled = insta;
-  $("region").innerHTML = insta ? "<option>글로벌</option>" :
+  $("region").innerHTML = insta ? "<option>미국 중심</option>" :
     Object.entries(REGIONS).map(([k, n]) => `<option value="${k}" ${k === state.region ? "selected" : ""}>${n}</option>`).join("");
 
   const every = periods();
@@ -552,12 +571,12 @@ function renderRank() {
       : `${+cur.at.slice(5,7)}월 ${+cur.at.slice(8,10)}일 하루 합산 · 수집 ${cur.count}회 · ${prev ? `직전 수집일(${md(prev.at)}) 대비` : "비교할 이전 수집 없음"}`;
     SHOWN = cur.rows.map((it) => ({ key:it.key, html:() => detailHtml(it, ctx, statsHtml(it, all)) }));
     $("list").innerHTML = cur.rows.map((it) => {
-      const sub = [it.posts != null ? "게시물 " + num(it.posts) : null, it.views != null ? "조회 " + num(it.views) : null].filter(Boolean).join(" · ");
+      const sub = [it.posts != null ? (insta ? "누적 게시물 " : "게시물 ") + num(it.posts) : null, it.views != null ? "조회 " + num(it.views) : null].filter(Boolean).join(" · ");
       return rowHtml(it.rank, it.key, kwCell(it, esc(sub)) + sparkSvg(it.spark, "", 64, 20) + change(it, prev, cur));
     }).join("");
   }
   $("foot").textContent = insta
-    ? "Instagram 공개 인기 페이지의 첫 번째 주제 목록 순서이며 국가 구분이 없어요."
+    ? "Instagram 인기 주제 (미국 중심 · 수집 순간 기준) · 공개 인기 페이지의 첫 번째 주제 목록 순서예요. 나라를 고를 수 없어 미국 중심이고, 수집한 그 순간의 순서예요. 누적 게시물은 그 주제에 지금까지 쌓인 전체 수라서 주제끼리 크기를 비교할 수 없어요."
     : "TikTok Creative Center의 최근 7일 인기 해시태그예요." + (state.region === "ALL" ? " 전체는 국가별 순위 점수를 합산했어요." : "");
 }
 
