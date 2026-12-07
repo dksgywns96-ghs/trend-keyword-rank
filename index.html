@@ -113,6 +113,7 @@ button.row{width:100%;background:none;border:0;border-top:1px solid var(--line);
 .chg{text-align:right;font-size:13px;font-weight:600}
 .board.plain .row{grid-template-columns:30px minmax(0,1fr)}
 .badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.ours{background:var(--accent-bg);color:var(--accent)}
 .panel{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
 .panel h2,.inline h2{font-size:18px;font-weight:600;margin:0 0 2px;overflow-wrap:anywhere}
 .panel h3,.inline h3{font-size:13px;font-weight:600;color:var(--sub);margin:16px 0 6px}
@@ -264,7 +265,7 @@ const INDUSTRY = { Gaming:"게임", Entertainment:"엔터" };
 const SIGNAL = /challenge|챌린지|チャレンジ|dance|댄스|ダンス|meme|밈|ミーム|pov|core$|trend|remix|리믹스/i;
 const STAGES = { rising:"상승 중", peaking:"정점", fading:"하락세", steady:"유지" };
 const state = { view:"rank", platform:"tiktok", mode:"live", region:"GB", date:"", period:"7", cat:"", open:null };
-let SNAPS = [], IPS = [], DICT = [], FILTERS = {}, EXPLAIN = {}, IPX = {};
+let SNAPS = [], IPS = [], DICT = [], FILTERS = {}, EXPLAIN = {}, IPX = {}, FIELD = {};
 let SHOWN = [];  // 지금 목록에 보이는 항목 { key, html(상세) }
 const limit = () => state.platform === "tiktok" && state.region === "GB" ? 30 : TOP;
 const wide = () => matchMedia("(min-width:861px)").matches;
@@ -288,7 +289,7 @@ async function unlock(f, password) {
     ? await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
     : new TextDecoder().decode(plain);
   const all = JSON.parse(text);
-  SNAPS = all.snapshots; IPS = all.ip || []; DICT = all.dict || []; FILTERS = all.filters || {}; EXPLAIN = all.explain || {}; IPX = all.ipx || {};
+  SNAPS = all.snapshots; IPS = all.ip || []; DICT = all.dict || []; FILTERS = all.filters || {}; EXPLAIN = all.explain || {}; IPX = all.ipx || {}; FIELD = all.field || {};
   if (!SNAPS.at(-1)?.lists["tiktok:GB"]) state.region = "ALL";
 }
 
@@ -377,10 +378,13 @@ const where = (name) => name === "instagram:GLOBAL" ? "Instagram" : "TikTok " + 
 const dot = (name) => `<span class="pdot ${String(name).startsWith("instagram") ? "ig" : "tt"}"></span>`;
 
 // 목록 줄: 순위 · 키워드(+한국어 뜻·분류·NEW/밈) · 작은 추세선 · 변화
+const FIELD_NAME = { roblox:"로블록스", minecraft:"마인크래프트", animation:"애니메이션" };
 function kwCell(it, extra) {
   const x = EXPLAIN[it.key] || {};
   const ip = findIp(it.title);
-  const badges = (x.meme ? '<span class="badge meme">밈</span>' : "") + (ip ? `<span class="badge gray">${esc(ip.cat)}</span>` : "");
+  const f = FIELD_NAME[FIELD[it.key]];
+  const badges = (x.meme ? '<span class="badge meme">밈</span>' : "") + (ip ? `<span class="badge gray">${esc(ip.cat)}</span>` : "")
+    + (f ? `<span class="badge ours" title="팀 구독 채널(${f}) 최근 영상 · 자주 쓰는 낱말과 겹쳐요">우리 분야 · ${f}</span>` : "");
   return `<div class="kw"><span class="t">${esc(it.title)}</span>${badges}
     ${x.ko ? `<span class="ko">${esc(x.ko)}</span>` : ""}${extra ? `<span class="sub">${extra}</span>` : ""}</div>`;
 }
