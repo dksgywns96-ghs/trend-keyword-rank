@@ -611,7 +611,24 @@ function showDetail() {
   }
 }
 
+// 바로가기(2026-12-08 · 플랫폼 탭 · 대시보드 v2 와 같은 주소): ?p=tiktok|instagram · ?view=rank|meme|ip · ?mode=live|today · ?region=KR|US|JP|BR|GB. 모르는 값은 무시.
+function applyQuery() {
+  const q = new URLSearchParams(location.search);
+  const pick = (k, ok) => { const v = q.get(k); return ok.includes(v) ? v : null; };
+  state.platform = pick("p", ["tiktok", "instagram"]) || state.platform;
+  state.view = pick("view", ["rank", "meme", "ip"]) || state.view;
+  state.mode = pick("mode", ["live", "today"]) || state.mode;
+  state.region = pick("region", ["KR", "US", "JP", "BR", "GB"]) || state.region;
+}
+function syncQuery() {
+  try {
+    const q = new URLSearchParams({ p: state.platform, view: state.view });
+    history.replaceState(null, "", location.pathname + "?" + q + location.hash);
+  } catch (_) {}
+}
+
 function render() {
+  syncQuery();
   document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
   document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === state.mode));
   document.querySelectorAll("[data-period]").forEach((b) => b.classList.toggle("on", b.dataset.period === state.period));
@@ -657,7 +674,7 @@ matchMedia("(min-width:861px)").addEventListener("change", () => { if (!$("app")
     try { await unlock(f, p); return true; }
     catch (x) { if (x.name === "OperationError") return false; throw x; }
   });
-  $("app").hidden = false; render();
+  applyQuery(); $("app").hidden = false; render();
 })();
 </script>
 </body>
