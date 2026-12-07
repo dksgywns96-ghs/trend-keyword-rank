@@ -55,6 +55,15 @@
   .chip { font-size:11px; font-weight:600; border:1px solid var(--line); border-radius:99px; padding:0 7px; color:var(--cyan); }
   h2 { font-size:15px; margin:26px 0 2px; }
   .foot { color:var(--muted); font-size:12px; margin-top:20px; }
+  .ko { display:block; color:var(--text); opacity:.8; font-weight:500; font-size:13px; }
+  .ai { border-bottom:1px solid var(--line); padding-bottom:10px; margin-bottom:10px; line-height:1.55; }
+  .ai p { margin:4px 0; } .ai b { color:var(--muted); font-weight:600; }
+  .tag { display:inline-block; font-size:11px; font-weight:700; border-radius:99px; padding:0 7px; margin-right:4px; background:var(--line); }
+  .tag.low { background:none; border:1px solid var(--warn); color:var(--warn); }
+  .vids { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:8px 0; }
+  .vids a { display:block; color:var(--text); text-decoration:none; font-size:11px; line-height:1.3; }
+  .vids img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:6px; background:var(--line); margin-bottom:3px; }
+  .links a { margin-right:10px; }
 </style>
 </head>
 <body>
@@ -102,7 +111,7 @@ const INDUSTRY = { Gaming:"게임", Entertainment:"엔터" };
 const SIGNAL = /challenge|챌린지|チャレンジ|dance|댄스|ダンス|meme|밈|ミーム|pov|core$|trend|remix|리믹스/i;
 const STAGES = { rising:"상승 중", peaking:"정점", fading:"하락세", steady:"유지" };
 const state = { view:"rank", platform:"tiktok", mode:"live", region:"GB", date:"", period:"7", cat:"", open:null };
-let SNAPS = [], IPS = [], DICT = [], FILTERS = {};
+let SNAPS = [], IPS = [], DICT = [], FILTERS = {}, EXPLAIN = {};
 const limit = () => state.platform === "tiktok" && state.region === "GB" ? 30 : TOP;
 
 const $ = (id) => document.getElementById(id);
@@ -124,7 +133,7 @@ async function unlock(password) {
     ? await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
     : new TextDecoder().decode(plain);
   const all = JSON.parse(text);
-  SNAPS = all.snapshots; IPS = all.ip || []; DICT = all.dict || []; FILTERS = all.filters || {};
+  SNAPS = all.snapshots; IPS = all.ip || []; DICT = all.dict || []; FILTERS = all.filters || {}; EXPLAIN = all.explain || {};
   if (!SNAPS.at(-1)?.lists["tiktok:GB"]) state.region = "ALL";
 }
 
@@ -178,6 +187,27 @@ function spark(points) {
     <polyline points="${xy}" fill="none" stroke="var(--cyan)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
+// AI 설명(수집할 때 Claude 가 웹 검색으로 만든 것)과 관련 영상
+const gloss = (key) => EXPLAIN[key]?.ko ? `<span class="ko">${esc(EXPLAIN[key].ko)}</span>` : "";
+function explainBlock(key, title) {
+  const x = EXPLAIN[key] || {};
+  const q = encodeURIComponent(String(title).replace(/^#/, ""));
+  const links = `<div class="links">찾아보기: ${safeLink("https://www.tiktok.com/search?q=" + q, "TikTok")}
+    ${safeLink("https://www.youtube.com/results?search_query=" + q, "YouTube")} ${safeLink("https://www.google.com/search?q=" + q + "+meaning", "Google")}</div>`;
+  const vids = (x.videos || []).filter((v) => /^[\w-]{11}$/.test(v.id)).map((v) =>
+    `<a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener noreferrer">
+      <img src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg" alt="" loading="lazy">${esc(v.title)}</a>`).join("");
+  if (!x.summary) return `<div class="ai"><p class="meta">아직 설명을 만들지 않았어요. 다음 자동 갱신 때 추가돼요.</p>
+    ${vids ? `<div class="vids">${vids}</div>` : ""}${links}</div>`;
+  const src = (x.sources || []).map((u, i) => safeLink(u, "출처 " + (i + 1))).join(" ");
+  return `<div class="ai">
+    <p><span class="tag">AI 설명</span>${x.meme ? '<span class="tag">밈</span>' : ""}${x.confidence === "low" ? '<span class="tag low">확실하지 않음</span>' : ""}</p>
+    <p>${esc(x.summary)}</p>
+    ${x.origin ? `<p><b>시작</b> ${esc(x.origin)}</p>` : ""}${x.usage ? `<p><b>쓰는 법</b> ${esc(x.usage)}</p>` : ""}
+    ${vids ? `<div class="vids">${vids}</div>` : ""}${links}
+    <p class="meta">AI가 웹 검색으로 정리한 설명이라 틀릴 수 있어요. ${esc(x.at || "")} 작성 ${src}</p></div>`;
+}
+
 function detail(it, all) {
   const history = all.slice(-7).map((p) => {
     const f = p.rows.find((r) => r.key === it.key);
@@ -190,7 +220,7 @@ function detail(it, all) {
     ["순위 기록", history.join(" → ")],
   ].filter(([, v]) => v != null && v !== "");
   const link = /^https:\/\//.test(it.url || "") ? `<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">원본에서 보기 ↗</a>` : "";
-  return `<div class="detail">${spark(it.spark)}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${link}</div>`;
+  return `<div class="detail">${explainBlock(it.key, it.title)}${spark(it.spark)}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${link}</div>`;
 }
 
 const norm = (s) => String(s).toLowerCase().replace(/[#\s_\-:'’.]/g, "");
@@ -243,9 +273,9 @@ function renderMeme() {
   $("list").innerHTML = list.map((m, i) => {
     const open = state.open === m.item.key;
     return `<li><button type="button" class="row" data-k="${esc(m.item.key)}" aria-expanded="${open}"><span class="rk">${i + 1}</span>
-      <span class="name">${esc(m.item.title)}<small>${esc(m.at.join(" · "))}</small>
+      <span class="name">${esc(m.item.title)}${gloss(m.item.key)}<small>${esc(m.at.join(" · "))}</small>
       <span class="chips">${[...m.why].map((w) => `<span class="chip">${esc(w)}</span>`).join("")}</span></span></button>
-      ${open ? `<div class="detail">${spark(m.item.spark)}${safeLink(m.item.url, "영상 보러 가기")}</div>` : ""}</li>`;
+      ${open ? `<div class="detail">${explainBlock(m.item.key, m.item.title)}${spark(m.item.spark)}${safeLink(m.item.url, "영상 보러 가기")}</div>` : ""}</li>`;
   }).join("") || '<li class="empty">이 날짜에는 조건에 맞는 밈 후보가 없어요.</li>';
   $("foot").textContent = "자동으로 거른 후보라서 밈이 아닌 것이 섞일 수 있어요. 사용자의 나이는 알 수 없으니 영상을 보고 판단하세요.";
 }
@@ -296,7 +326,7 @@ function renderIp() {
   }).join("") || '<li class="empty">해당하는 IP가 없어요.</li>';
   const rest = [...others.values()].sort((a, b) => b.score - a.score).slice(0, 20);
   $("more").innerHTML = rest.length && !state.cat ? `<h2>분류 전 키워드</h2><div class="meta">게임·엔터 목록에 있지만 IP 사전에 없는 것. 새 IP나 밈일 수 있어요.</div>
-    <ol>${rest.map((o) => `<li class="row"><span class="name">${safeLink(o.it.url, o.it.title) || esc(o.it.title)}<small>${esc([...o.at].join(" · "))}</small></span></li>`).join("")}</ol>` : "";
+    <ol>${rest.map((o) => `<li class="row"><span class="name">${safeLink(o.it.url, o.it.title) || esc(o.it.title)}${gloss(o.it.key)}<small>${esc([...o.at].join(" · "))}</small></span></li>`).join("")}</ol>` : "";
   $("foot").textContent = "IP 순위는 목록 내 순위를 합산한 자체 점수예요. IP 이름은 직접 만든 사전(ip_dict.json)으로 묶어서 빠지는 것이 있을 수 있어요. 게임·엔터 목록은 미국·일본 기준이에요.";
 }
 
@@ -340,7 +370,7 @@ function render() {
       const sub = [it.posts != null ? "게시물 " + num(it.posts) : null, it.views != null ? "조회 " + num(it.views) : null].filter(Boolean).join(" · ");
       const open = state.open === it.key;
       return `<li><button type="button" class="row" data-k="${esc(it.key)}" aria-expanded="${open}">
-        <span class="rk">${it.rank}</span><span class="name">${esc(it.title)}<small>${esc(sub)}</small></span>${changeBadge(it, prev)}</button>
+        <span class="rk">${it.rank}</span><span class="name">${esc(it.title)}${gloss(it.key)}<small>${esc(sub)}</small></span>${changeBadge(it, prev)}</button>
         ${open ? detail(it, all) : ""}</li>`;
     }).join("");
   }
