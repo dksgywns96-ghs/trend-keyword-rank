@@ -489,7 +489,6 @@ function ipxHtml(name) {
   return `<p><span class="badge gray">AI 분석</span>${x.confidence === "low" ? ' <span class="badge warn">확실하지 않음</span>' : ""}</p>
     <p><span class="sub">왜 지금</span> ${esc(x.why)}${x.when ? ` <span class="sub">(${esc(x.when)})</span>` : ""}</p>
     ${x.where ? `<p><span class="sub">어디서</span> ${esc(x.where)}</p>` : ""}
-    ${x.idea ? `<p><span class="sub">우리 팀 아이디어</span> ${esc(x.idea)}</p>` : ""}
     ${x.seen_in?.length ? `<p class="sub">다른 차트: ${esc(x.seen_in.join(" · "))}</p>` : ""}
     <div class="sub">AI가 웹 검색으로 정리한 분석이라 틀릴 수 있어요. ${esc(x.at ? md(x.at) + " 작성" : "")} ${src}</div>
     ${vidBlock}`;
